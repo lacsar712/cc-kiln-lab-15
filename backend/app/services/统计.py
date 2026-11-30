@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from app.db import 连接, 初始化库
+from app.services import 窑规 as 窑规服
 
 
 def 水位() -> dict:
@@ -20,6 +21,8 @@ def 水位() -> dict:
             "SELECT 窑位, COUNT(*) AS 数 FROM 入窑批 "
             "WHERE 状态 IN ('在窑','待检') GROUP BY 窑位"
         ).fetchall()
+        # 齐套灯须并入版次齐套，过期影不得粉饰为绿
+        版套 = 窑规服.一致性()
         return {
             "待装坯批": 待装,
             "在窑批": 在窑,
@@ -27,7 +30,10 @@ def 水位() -> dict:
             "已出窑检": 已出,
             "启用工艺": 启用工艺,
             "窑位占用": [dict(r) for r in 窑位行],
-            "齐套灯": "绿" if 旁路 == 0 else "琥珀",
+            "现行版次": 版套["现行版次"],
+            "版次齐套": 版套["齐套"],
+            "版次问题": 版套["问题"],
+            "齐套灯": ("绿" if 旁路 == 0 and 版套["齐套"] else "琥珀"),
         }
     finally:
         conn.close()

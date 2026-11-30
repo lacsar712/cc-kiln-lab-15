@@ -37,6 +37,14 @@ async function boot() {
   const app = document.getElementById("app");
   const msg = el("p");
   const 入窑 = await api("/api/入窑");
+  const 档 = await api("/api/窑规/版次");
+  const 版次条 = el("div", { className: "card" }, [
+    el("h3", { text: "旁路所依现行窑规版次" }),
+    el("div", { className: "v", text: (档.现行 || {}).版次 || "—" }),
+    el("p", { className: "hint", text: "旧规影只进匣册冷档旁注，不得回灌现行门槛。" }),
+  ]);
+  const 冷档 = el("div");
+  const 归档们 = (档.分册 || {}).归档 || [];
   const 可选 = 入窑.filter((r)=>["在窑","待检"].includes(r.状态));
   const 选 = el("select", { id: "入窑编号" }, 可选.map((r)=>el("option",{value:r.编号, text:`${r.编号} ${r.窑位}`})));
   const form = el("div", { className: "form" }, [
@@ -52,7 +60,22 @@ async function boot() {
     box.append(table(["编号","入窑","原因","状态","入匣于"], rows.map((r)=>[r.编号,r.入窑编号,r.原因,chip(r.状态),r.入匣于])));
   }
   app.innerHTML="";
-  app.append(el("h2",{text:"裂窑旁路匣"}), form,
+  冷档.append(
+    el("h2", { text: "旧规影冷档（归档版次，不回灌现行）" }),
+    归档们.length
+      ? table(
+          ["归档版次", "硬度门槛", "归档于", "旁注", "旧硬贯验数"],
+          归档们.map((v) => [
+            v.版次,
+            String(v.门槛),
+            v.归档于 || "—",
+            v.旁注,
+            String(v.贯验数),
+          ]),
+        )
+      : el("p", { className: "hint", text: "无归档版次（尚无升版）" }),
+  );
+  app.append(el("h2",{text:"裂窑旁路匣"}), 版次条, form,
     el("div",{className:"row"},[
       el("button",{className:"btn primary", text:"入匣", onclick: async ()=>{
         try{
@@ -66,7 +89,7 @@ async function boot() {
         try{ await api("/api/夹具/色差旁路",{method:"POST",body:"{}"}); msg.className="okmsg"; msg.textContent="夹具旁路完成"; reload(); }
         catch(e){ msg.className="err"; msg.textContent=e.message; }
       }}),
-    ]), msg, box);
+    ]), msg, box, 冷档);
   await reload();
 }
 boot().catch((e)=>{document.getElementById("app").textContent=e.message;});

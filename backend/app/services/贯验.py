@@ -1,4 +1,4 @@
-"""出窑硬度/色差贯验与窑账对拍。"""
+"""出窑硬度/色差贯验与窑账对拍：只读现行版次键。"""
 from __future__ import annotations
 
 from datetime import datetime
@@ -29,11 +29,43 @@ def 详情(编号: str) -> dict | None:
         conn.close()
 
 
+def 拒单() -> list[dict]:
+    初始化库()
+    conn = 连接()
+    try:
+        rows = conn.execute(
+            "SELECT * FROM 贯验拒单 ORDER BY 编号 DESC"
+        ).fetchall()
+        return [dict(r) for r in rows]
+    finally:
+        conn.close()
+
+
+def _记拒(conn, 检编号: str, 入窑编号: str, 硬度: float, 色差: float,
+          拒因: list[str], 提交版次: str, 现行版次: str) -> None:
+    conn.execute(
+        "INSERT INTO 贯验拒单"
+        "(检编号,入窑编号,硬度,色差,拒因,提交版次,现行版次,拒于) "
+        "VALUES (?,?,?,?,?,?,?,?)",
+        (
+            检编号,
+            入窑编号,
+            硬度,
+            色差,
+            "；".join(拒因),
+            提交版次,
+            现行版次,
+            datetime.now().isoformat(timespec="seconds"),
+        ),
+    )
+
+
 def 提交(payload: dict) -> dict:
     编号 = str(payload.get("编号") or "").strip()
     入窑编号 = str(payload.get("入窑编号") or "").strip()
     硬度 = float(payload.get("硬度") or 0)
     色差 = float(payload.get("色差") or 0)
+    提交版次 = str(payload.get("版次") or "").strip()
     备注 = str(payload.get("备注") or "")
     if not 编号 or not 入窑编号:
         raise ValueError("编号与入窑编号必填")
@@ -46,16 +78,51 @@ def 提交(payload: dict) -> dict:
     工 = 工艺服.详情(批["工艺编号"])
     if not 工:
         raise ValueError("工艺缺失")
-    硬度门槛 = max(float(工["最低硬度"]), 窑规服.浮值("最低硬度", 6.5))
-    色差上限 = 窑规服.浮值("最高色差", 2.5)
+
+    现 = 窑规服.现行()
+    现行版次 = 现["版次"]
+    # 换版快照拒旧：读现行版次键；明文提交旧/未知版次当场拒
+    if 提交版次 and 提交版次 != 现行版次:
+        raise ValueError(
+            f"贯验版次 {提交版次} 已被升版取代，现行版次为 {现行版次}，"
+            f"旧硬度须当场拒（禁旧版放行）"
+        )
+    硬度门槛 = max(float(工["最低硬度"]), float(现["最低硬度"]))
+    色差上限 = float(现["最高色差"])
+    拒因: list[str] = []
     if 硬度 < 硬度门槛:
-        raise ValueError(f"硬度 {硬度} 低于门槛 {硬度门槛}，应入旁路而非强绿")
+        拒因.append(
+            f"硬度不足：{硬度} 低于现行版次 {现行版次} 门槛 {硬度门槛}"
+        )
     if 色差 > 色差上限:
-        raise ValueError(f"色差 {色差} 超过上限 {色差上限}，应入旁路")
+        拒因.append(f"色差超限：{色差} 超出现行版次 {现行版次} 上限 {色差上限}")
+    if 拒因:
+        conn = 连接()
+        try:
+            _记拒(conn, 编号, 入窑编号, 硬度, 色差, 拒因, 提交版次, 现行版次)
+            conn.commit()
+        finally:
+            conn.close()
+        提示 = "（换版后旧硬度须当场拒，禁旧版放行）" if 提交版次 else ""
+        raise ValueError("；".join(拒因) + 提示)
+
     结论 = "合格"
-    现 = datetime.now().isoformat(timespec="seconds")
+    检于 = datetime.now().isoformat(timespec="seconds")
     conn = 连接()
+    conn.isolation_level = None
     try:
+        # 写锁内复核版次与贯验单，防换版静默、防同批互盖
+        conn.execute("BEGIN IMMEDIATE")
+        当 = 窑规服.读现行(conn)
+        if not 当:
+            raise ValueError("窑规无现行版次，禁止贯验")
+        if 当["版次"] != 现行版次:
+            raise ValueError(
+                f"贯验期间窑规已升版：现行 {当['版次']} 已取代 {现行版次}，"
+                f"旧硬度须当场拒"
+            )
+        if 提交版次 and 提交版次 != 当["版次"]:
+            raise ValueError(f"贯验版次 {提交版次} 非现行 {当['版次']}，旧硬拒")
         if conn.execute("SELECT 1 FROM 出窑检 WHERE 编号=?", (编号,)).fetchone():
             raise ValueError("贯验编号已存在")
         if conn.execute(
@@ -63,8 +130,9 @@ def 提交(payload: dict) -> dict:
         ).fetchone():
             raise ValueError("该入窑批已贯验，禁重复")
         conn.execute(
-            "INSERT INTO 出窑检(编号,入窑编号,硬度,色差,结论,检于,备注) VALUES (?,?,?,?,?,?,?)",
-            (编号, 入窑编号, 硬度, 色差, 结论, 现, 备注),
+            "INSERT INTO 出窑检(编号,入窑编号,硬度,色差,结论,检于,版次,备注) "
+            "VALUES (?,?,?,?,?,?,?,?)",
+            (编号, 入窑编号, 硬度, 色差, 结论, 检于, 当["版次"], 备注),
         )
         conn.execute("UPDATE 入窑批 SET 状态=? WHERE 编号=?", ("已出", 入窑编号))
         conn.execute(
@@ -72,12 +140,18 @@ def 提交(payload: dict) -> dict:
         )
         conn.execute(
             "INSERT INTO 操作痕(动作,对象,详情,发生于) VALUES (?,?,?,?)",
-            ("出窑贯验", 编号, f"硬度{硬度}/色差{色差}", 现),
+            ("出窑贯验", 编号, f"版次{当['版次']} 硬度{硬度}/色差{色差}", 检于),
         )
-        conn.commit()
-        return 详情(编号) or {}
+        conn.execute("COMMIT")
+    except Exception:
+        try:
+            conn.execute("ROLLBACK")
+        except Exception:  # noqa: BLE001
+            pass
+        raise
     finally:
         conn.close()
+    return 详情(编号) or {}
 
 
 def 对拍(入窑编号: str) -> dict:

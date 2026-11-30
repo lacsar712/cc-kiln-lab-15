@@ -46,8 +46,13 @@ async function boot() {
       el("div", { className: "card" }, [el("h3", { text: "旁路待处置" }), el("div", { className: "v", text: String(水位.旁路待处置) })]),
       el("div", { className: "card" }, [el("h3", { text: "已出窑检" }), el("div", { className: "v", text: String(水位.已出窑检) })]),
       el("div", { className: "card" }, [el("h3", { text: "启用工艺" }), el("div", { className: "v", text: String(水位.启用工艺) })]),
+      el("div", { className: "card" }, [el("h3", { text: "现行窑规版次" }), el("div", { className: "v", text: 水位.现行版次 || "—" })]),
+      el("div", { className: "card" }, [el("h3", { text: "版次齐套" }), el("div", { className: "v" }, [chip(水位.版次齐套 ? "绿" : "拒")])]),
       el("div", { className: "card" }, [el("h3", { text: "齐套灯" }), el("div", { className: "v" }, [chip(水位.齐套灯)])]),
     ]),
+    (水位.版次问题 && 水位.版次问题.length)
+      ? el("p", { className: "err", text: "版次问题：" + 水位.版次问题.join("；") })
+      : el("p", { className: "okmsg", text: "版次键与门槛齐套，过期旧规影不得粉饰为绿。" }),
     el("p", { className: "hint", text: `${说明.产品} · ${说明.领域}/${说明.子方向} · ${说明.主链}` }),
     el("h2", { text: "窑位占用" }),
     table(["窑位", "批数"], (水位.窑位占用 || []).map((r) => [r.窑位, String(r.数)])),

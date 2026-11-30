@@ -36,6 +36,13 @@ async function boot() {
   await ensureAuth();
   const app = document.getElementById("app");
   const msg = el("p");
+  const 档 = await api("/api/窑规/版次");
+  const 现 = 档.现行 || {};
+  const 版次条 = el("div", { className: "card" }, [
+    el("h3", { text: "现行窑规版次（贯验读此门槛）" }),
+    el("div", { className: "v", text: 现.版次 || "—" }),
+    el("p", { className: "hint", text: `现行最低硬度 ${现.最低硬度 ?? "—"}；贯验取 max(工艺最低硬度, 现行门槛)，旧规影不得回灌现行。` }),
+  ]);
   const form = el("div", { className: "form" }, [
     el("label", {}, ["编号", el("input", { id: "编号" })]),
     el("label", {}, ["名称", el("input", { id: "名称" })]),
@@ -59,7 +66,7 @@ async function boot() {
     ])));
   }
   app.innerHTML="";
-  app.append(el("h2",{text:"工艺曲线"}), form,
+  app.append(el("h2",{text:"工艺曲线"}), 版次条, form,
     el("button",{className:"btn primary", text:"新建工艺", onclick: async () => {
       try {
         await api("/api/工艺",{method:"POST", body: JSON.stringify({

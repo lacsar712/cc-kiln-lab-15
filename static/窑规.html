@@ -36,24 +36,186 @@ async function boot() {
   await ensureAuth();
   const app = document.getElementById("app");
   const msg = el("p");
-  const box = el("div");
+  const 门槛键 = ["最低峰值温度", "最高色差", "最低硬度"];
+  const 版次卡 = el("div", { className: "grid" });
+  const 问题盒 = el("div");
+  const 版表 = el("div");
+  const 详情卡 = el("div");
+  const 键表 = el("div");
+
   async function reload() {
-    const rows = await api("/api/窑规");
-    box.innerHTML="";
-    box.append(table(["键","值","说明","操作"], rows.map((r)=>[
-      r.键, r.值, r.说明,
-      el("button",{className:"btn", text:"改值", onclick: async ()=>{
-        const v = prompt("新值", r.值);
-        if (v==null) return;
-        try{
-          await api("/api/窑规",{method:"POST", body: JSON.stringify({ 键: r.键, 值: v })});
-          msg.className="okmsg"; msg.textContent="已更新"; reload();
-        }catch(e){ msg.className="err"; msg.textContent=e.message; }
-      }})
-    ])));
+    const 档 = await api("/api/窑规/版次");
+    const 键行 = await api("/api/窑规");
+    const 现 = 档.现行 || {};
+    const 一致 = 档.一致 || { 问题: [] };
+    const 分册 = 档.分册 || { 现行: null, 归档: [] };
+    const 贯验数 = {};
+    if (分册.现行) 贯验数[分册.现行.版次] = 分册.现行.贯验数;
+    (分册.归档 || []).forEach((x) => { 贯验数[x.版次] = x.贯验数; });
+    版次卡.innerHTML = "";
+    版次卡.append(
+      el("div", { className: "card" }, [
+        el("h3", { text: "现行版次" }),
+        el("div", { className: "v", text: 现.版次 || "—" }),
+      ]),
+      el("div", { className: "card" }, [
+        el("h3", { text: "现行硬度门槛" }),
+        el("div", { className: "v", text: String(现.最低硬度 ?? "—") }),
+      ]),
+      el("div", { className: "card" }, [
+        el("h3", { text: "版次齐套" }),
+        el("div", { className: "v" }, [chip(一致.齐套 ? "绿" : "拒")]),
+      ]),
+    );
+    问题盒.innerHTML = "";
+    if (!一致.齐套) {
+      问题盒.append(
+        el("p", { className: "err", text: "版次不齐套：" + 一致.问题.join("；") }),
+      );
+    } else {
+      问题盒.append(
+        el("p", { className: "okmsg", text: `版次键与门槛同事务齐套：${一致.现行版次}` }),
+      );
+    }
+    版表.innerHTML = "";
+    版表.append(
+      el("h2", { text: "版次册" }),
+      table(
+        ["版次", "硬度门槛", "状态", "册别", "贯验数", "生效于", "操作"],
+        (档.版次 || []).map((v) => [
+          v.版次,
+          String(v.最低硬度),
+          chip(v.状态 === "现行" ? "现行" : "归档"),
+          v.旁注,
+          String(贯验数[v.版次] ?? 0),
+          v.生效于,
+          el("button", {
+            className: "btn",
+            text: "详情",
+            onclick: () => {
+              详情卡.innerHTML = "";
+              详情卡.append(
+                el("div", { className: "card" }, [
+                  el("h3", { text: `版次详情 · ${v.版次}` }),
+                  table(
+                    ["项", "值"],
+                    [
+                      ["状态", v.状态],
+                      ["最低峰值温度", String(v.最低峰值温度)],
+                      ["最高色差", String(v.最高色差)],
+                      ["最低硬度", String(v.最低硬度)],
+                      ["生效于", v.生效于],
+                      ["归档于", v.归档于 || "—"],
+                      ["旁注", v.旁注],
+                      ["贯验数（分册）", String(贯验数[v.版次] ?? 0)],
+                      ["说明", v.说明 || "—"],
+                    ],
+                  ),
+                ]),
+              );
+            },
+          }),
+        ]),
+      ),
+    );
+    键表.innerHTML = "";
+    键表.append(
+      table(
+        ["键", "值", "说明", "操作"],
+        键行.map((r) => [
+          r.键,
+          r.值,
+          r.说明,
+          门槛键.includes(r.键) || r.键 === "现行版次"
+            ? el("span", { className: "hint", text: "须走升版同事务" })
+            : el("button", {
+                className: "btn",
+                text: "改值",
+                onclick: async () => {
+                  const v = prompt("新值", r.值);
+                  if (v == null) return;
+                  try {
+                    await api("/api/窑规", {
+                      method: "POST",
+                      body: JSON.stringify({ 键: r.键, 值: v }),
+                    });
+                    msg.className = "okmsg";
+                    msg.textContent = "已更新";
+                    reload();
+                  } catch (e) {
+                    msg.className = "err";
+                    msg.textContent = e.message;
+                  }
+                },
+              }),
+        ]),
+      ),
+    );
   }
-  app.innerHTML="";
-  app.append(el("h2",{text:"窑规门槛"}), el("p",{className:"hint", text:"峰值、色差、硬度、窑位互斥、旁路禁贯验等开关。"}), msg, box);
+
+  const 表单 = el("div", { className: "form" }, [
+    el("label", {}, ["新版次", el("input", { id: "新版次" })]),
+    el("label", {}, ["最低峰值温度", el("input", { id: "最低峰值温度", type: "number", value: "1180" })]),
+    el("label", {}, ["最高色差", el("input", { id: "最高色差", type: "number", step: "0.1", value: "2.5" })]),
+    el("label", {}, ["最低硬度", el("input", { id: "最低硬度", type: "number", step: "0.1", value: "7.0" })]),
+    el("label", {}, ["说明", el("input", { id: "升版说明" })]),
+  ]);
+
+  app.innerHTML = "";
+  app.append(
+    el("h2", { text: "窑规门槛" }),
+    el("p", { className: "hint", text: "换版快照拒旧：版次键与门槛同事务落定，旧硬度当场拒，旧硬归档、新硬现行分册。" }),
+    版次卡,
+    问题盒,
+    表单,
+    el("div", { className: "row" }, [
+      el("button", {
+        className: "btn primary",
+        text: "窑规升版（同事务）",
+        onclick: async () => {
+          try {
+            const r = await api("/api/窑规/升版", {
+              method: "POST",
+              body: JSON.stringify({
+                新版次: 新版次.value,
+                最低峰值温度: Number(最低峰值温度.value),
+                最高色差: Number(最高色差.value),
+                最低硬度: Number(最低硬度.value),
+                说明: 升版说明.value,
+              }),
+            });
+            msg.className = "okmsg";
+            msg.textContent = `已升版 ${r.旧版次} → ${r.新版次}，门槛 ${r.旧门槛} → ${r.新门槛}`;
+            新版次.value = "";
+            reload();
+          } catch (e) {
+            msg.className = "err";
+            msg.textContent = e.message;
+          }
+        },
+      }),
+      el("button", {
+        className: "btn",
+        text: "夹具·升版旧硬",
+        onclick: async () => {
+          try {
+            const r = await api("/api/夹具/窑规升版旧硬", { method: "POST", body: "{}" });
+            msg.className = r.结果 === "旧硬已拒" ? "okmsg" : "err";
+            msg.textContent = `${r.结果}：旧硬 ${r.旧硬度} / 新门槛 ${r.新门槛} · ${r.拒因}`;
+            reload();
+          } catch (e) {
+            msg.className = "err";
+            msg.textContent = e.message;
+          }
+        },
+      }),
+    ]),
+    msg,
+    版表,
+    详情卡,
+    el("h2", { text: "键值（门槛须经升版）" }),
+    键表,
+  );
   await reload();
 }
 boot().catch((e)=>{document.getElementById("app").textContent=e.message;});

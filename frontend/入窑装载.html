@@ -37,6 +37,12 @@ async function boot() {
   const app = document.getElementById("app");
   const msg = el("p");
   const [坯批, 工艺] = await Promise.all([api("/api/坯批?状态=待装"), api("/api/工艺")]);
+  const 档 = await api("/api/窑规/版次");
+  const 版次条 = el("div", { className: "card" }, [
+    el("h3", { text: "装载所依现行窑规版次" }),
+    el("div", { className: "v", text: (档.现行 || {}).版次 || "—" }),
+    el("p", { className: "hint", text: `最低峰值 ${(档.现行 || {}).最低峰值温度 ?? "—"}；升版后按新规检。` }),
+  ]);
   const 坯选 = el("select", { id: "坯批编号" }, 坯批.map((r)=>el("option",{value:r.编号, text:`${r.编号} ${r.釉系}`})));
   const 工选 = el("select", { id: "工艺编号" }, 工艺.filter(r=>r.状态==="启用").map((r)=>el("option",{value:r.编号, text:`${r.编号} ${r.名称}`})));
   const form = el("div", { className: "form" }, [
@@ -70,7 +76,7 @@ async function boot() {
     }}),
   ]);
   app.innerHTML="";
-  app.append(el("h2",{text:"入窑装载"}), form,
+  app.append(el("h2",{text:"入窑装载"}), 版次条, form,
     el("button",{className:"btn primary", text:"装载入窑", onclick: async ()=>{
       try{
         await api("/api/入窑",{method:"POST", body: JSON.stringify({

@@ -270,7 +270,9 @@ def api_贯验列表():
     err = _护()
     if err:
         return err
-    return jsonify(贯验服.列表())
+    return jsonify(
+        {"贯验": 贯验服.列表(), "拒单": 贯验服.拒单(), "现行": 窑规服.现行()}
+    )
 
 
 @app.post("/api/贯验")
@@ -315,6 +317,32 @@ def api_窑规改():
         return jsonify({"错误": str(exc)}), 400
 
 
+@app.get("/api/窑规/版次")
+def api_窑规版次():
+    err = _护()
+    if err:
+        return err
+    return jsonify(
+        {
+            "现行": 窑规服.现行(),
+            "版次": 窑规服.版次列表(),
+            "一致": 窑规服.一致性(),
+            "分册": 窑规服.硬度分册(),
+        }
+    )
+
+
+@app.post("/api/窑规/升版")
+def api_窑规升版():
+    err = _护()
+    if err:
+        return err
+    try:
+        return jsonify(窑规服.升版(request.get_json(silent=True) or {}))
+    except ValueError as exc:
+        return jsonify({"错误": str(exc)}), 400
+
+
 @app.post("/api/夹具/正常")
 def api_夹具正常():
     err = _护()
@@ -343,6 +371,17 @@ def api_夹具峰值():
     if err:
         return err
     return jsonify(夹具服.造峰值不足())
+
+
+@app.post("/api/夹具/窑规升版旧硬")
+def api_夹具窑规升版旧硬():
+    err = _护()
+    if err:
+        return err
+    try:
+        return jsonify(夹具服.窑规升版旧硬())
+    except ValueError as exc:
+        return jsonify({"错误": str(exc)}), 400
 
 
 
